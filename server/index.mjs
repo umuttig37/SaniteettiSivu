@@ -94,6 +94,7 @@ import { createInvoiceComparisonMailMessages } from './invoice-comparison-mail.m
 import { featureFlags } from './feature-flags.mjs'
 import { BusinessQuoteError, createBusinessQuoteMailMessages, receiveBusinessQuote } from './business-quote.mjs'
 import { renderBusinessQuotePage } from './business-quote-page.mjs'
+import { renderMerchantOrderNotesHtml } from './order-mail-content.mjs'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const envFiles = [
@@ -1120,6 +1121,7 @@ const getMailText = (lang) => {
       grossTotal: 'Total incl. VAT',
       billingAddress: 'Billing address',
       eInvoiceAddress: 'E-invoice address',
+      notes: 'Additional information',
       invoice: 'Invoice',
       card: 'Card payment (Paytrail)',
       shippedTitle: 'Your order is on the way',
@@ -1168,6 +1170,7 @@ const getMailText = (lang) => {
     grossTotal: 'Verollinen yhteensä',
     billingAddress: 'Laskutusosoite',
     eInvoiceAddress: 'Verkkolaskuosoite',
+    notes: 'Lisätiedot',
     invoice: 'Lasku',
     card: 'Korttimaksu (Paytrail)',
     shippedTitle: 'Tilauksesi on matkalla',
@@ -1318,6 +1321,7 @@ const merchantOrderHtml = (order) => {
       : ''
   }
   ${order.customer.eInvoiceAddress ? `<p style="margin:0 0 6px;"><strong>${t.eInvoiceAddress}:</strong> ${escapeHtml(order.customer.eInvoiceAddress)}</p>` : ''}
+  ${renderMerchantOrderNotesHtml(order.customer.notes, t.notes)}
   ${emailFooter(lang)}
 </div>
 `

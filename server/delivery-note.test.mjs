@@ -38,6 +38,20 @@ test('delivery note is generated in memory without mutating the order', async ()
   assert.deepEqual(sampleOrder, before)
 })
 
+test('delivery note omits the receiver confirmation sentence', async () => {
+  const pdf = await createDeliveryNotePdf(sampleOrder, {
+    generatedAt: new Date('2026-09-25T09:00:00.000Z'),
+    compress: false,
+  })
+  const pdfSource = pdf.toString('latin1')
+  const visibleText = [...pdfSource.matchAll(/<([0-9a-f]+)>/gi)]
+    .map((match) => Buffer.from(match[1], 'hex').toString('latin1'))
+    .join('')
+
+  assert.doesNotMatch(visibleText, /Vastaanottaja vahvistaa allekirjoituksellaan tuotteiden vastaanoton/)
+  assert.match(visibleText, /Vastaanottajan kuittaus/)
+})
+
 test('delivery note filename contains only safe characters', () => {
   assert.equal(getDeliveryNoteFilename('SPT / 12045'), 'lahete-SPT-12045.pdf')
 })

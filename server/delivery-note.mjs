@@ -232,13 +232,7 @@ const drawRow = (doc, row, y, height, index) => {
 }
 
 const drawSignature = (doc, startY) => {
-  doc.font('Helvetica').fontSize(8.2).fillColor(colors.muted).text(
-    'Vastaanottaja vahvistaa allekirjoituksellaan tuotteiden vastaanoton.',
-    page.left,
-    startY,
-  )
-
-  const y = startY + 19
+  const y = startY
   const height = 54
   const widths = [220, 100, 191]
   const labels = ['Vastaanottajan kuittaus', 'Päivämäärä', 'Nimenselvennys']
@@ -273,6 +267,7 @@ export const createDeliveryNotePdf = (order, options = {}) => {
       size: 'A4',
       margins: { top: 0, right: 0, bottom: 0, left: 0 },
       bufferPages: true,
+      compress: options.compress !== false,
       info: {
         Title: `Lähete ${cleanText(order.id, '')}`.trim(),
         Author: 'Suomen Paperitukku',
