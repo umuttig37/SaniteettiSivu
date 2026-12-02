@@ -7705,6 +7705,7 @@ function App() {
               </div>
               <div className="detail-info">
                 <h1>{selectedProduct.name}</h1>
+                <p className="detail-product-number">{selectedProduct.sku}</p>
                 <p className="muted detail-description">{selectedProduct.description}</p>
                 <div className="price-block">
                   <span className="muted">

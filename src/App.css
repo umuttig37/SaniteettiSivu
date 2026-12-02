@@ -4527,6 +4527,13 @@ html {
   margin-bottom: 0.55rem;
 }
 
+.detail-product-number {
+  color: #4a93d8;
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .detail-info h1 {
   font-size: clamp(2rem, 2.2vw, 2.45rem);
   line-height: 1.05;

@@ -852,6 +852,12 @@ test('product pages retain one canonical URL and Product structured data', () =>
   assert.equal((html.match(/data-seo="structured-data"/g) ?? []).length, 1)
   assert.match(html, /https:\/\/example\.test\/child/)
   assert.match(html, /<title>Tork Existing product \| Suomen Paperitukku<\/title>/)
+  const headingIndex = html.indexOf('<h1>Tork Existing product</h1>')
+  const productNumberIndex = html.indexOf('<p class="detail-product-number">CHILD-1</p>')
+  const descriptionIndex = html.indexOf('<p class="muted detail-description">Existing description</p>')
+  assert.ok(headingIndex >= 0)
+  assert.ok(productNumberIndex > headingIndex)
+  assert.ok(descriptionIndex > productNumberIndex)
 })
 
 test('product JSON-LD and SSR use the VAT-inclusive default option price', () => {

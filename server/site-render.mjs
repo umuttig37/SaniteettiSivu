@@ -858,6 +858,7 @@ const renderProductMarkup = ({ product, category, related }) => {
             </div>
             <div class="detail-info">
               <h1>${escapeHtml(product.name)}</h1>
+              <p class="detail-product-number">${escapeHtml(product.sku)}</p>
               <p class="muted detail-description">${escapeHtml(product.description)}</p>
               <div class="price-block">
                 <span class="muted">${formatPrice(getGrossProductPrice(effectivePrice, product))} € (sis. alv)</span>
