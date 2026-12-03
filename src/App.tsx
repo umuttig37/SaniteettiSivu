@@ -3527,11 +3527,16 @@ function App() {
   }
 
   const selectCategory = (categoryId: string) => {
-    setProductQuery('')
-    setActiveCategory(categoryId)
+    const selectedCategory = categoryMap[categoryId]
+    const nextCategoryId = categoryId === activeCategory && selectedCategory?.parentId
+      ? selectedCategory.parentId
+      : categoryId
 
-    const nextPath = categoryId !== 'all' && categoryMap[categoryId]
-      ? getCategoryHref(categoryMap[categoryId])
+    setProductQuery('')
+    setActiveCategory(nextCategoryId)
+
+    const nextPath = nextCategoryId !== 'all' && categoryMap[nextCategoryId]
+      ? getCategoryHref(categoryMap[nextCategoryId])
       : '/'
     navigateTo(nextPath)
   }
