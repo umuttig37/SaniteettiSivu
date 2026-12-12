@@ -695,7 +695,7 @@ const renderHomeMarkup = ({ catalog, activeCategory = null }) => {
             <div>
               <h2>${escapeHtml(activeCategory?.nameFi ?? 'Tuotteet')}</h2>
               <p class="muted">Maksu laskulla</p>
-              <p class="muted shipping-note">Ilmainen toimitus yli 300 € tilauksille</p>
+              <p class="muted shipping-note">Ilmainen toimitus vähintään 800 € tilauksille</p>
             </div>
           </div>
           <div class="grid products-grid">

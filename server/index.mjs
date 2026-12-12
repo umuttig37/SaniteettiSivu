@@ -36,6 +36,11 @@ import {
   renderSpaPage,
 } from './site-render.mjs'
 import {
+  getDeliveryCost,
+  normalizeShippingPricingMode,
+  shippingPricingModes,
+} from './shipping-pricing.mjs'
+import {
   approveCustomer,
   businessIdToVatId,
   createCustomer,
@@ -53,6 +58,7 @@ import {
   updateCustomerPassword,
   updateCustomerAddresses,
   updateCustomerProfile,
+  updateCustomerShippingPricingMode,
   verifyPassword,
 } from './customer-store.mjs'
 import {
@@ -166,8 +172,6 @@ const paytrailConfigErrorMessage =
   'Paytrail is not configured on the server. Set PAYTRAIL_ACCOUNT_ID (or PAYTRAIL_MERCHANT_ID) and PAYTRAIL_SECRET.'
 const paytrailSiteUrlErrorMessage =
   'Paytrail requires a public HTTPS URL for redirects and callbacks. Set PAYTRAIL_SITE_URL (or SITE_URL) to your public site URL or HTTPS tunnel URL.'
-const shippingFee = 15
-const freeShippingThreshold = 300
 const vatMultiplier = 1.255
 const siteTimeZone = 'Europe/Helsinki'
 const passwordResetResponseMessage = 'Jos sähköpostiosoitteella löytyy tili, lähetimme ohjeet salasanan vaihtamiseen.'
@@ -463,8 +467,6 @@ const grossFromNet = (value) => roundCurrency(Number(value) * vatMultiplier)
 
 const vatFromNet = (value) => roundCurrency(grossFromNet(value) - Number(value))
 
-const deliveryCost = (subtotal) => (subtotal >= freeShippingThreshold ? 0 : shippingFee)
-
 const getOrderContactName = (customer) =>
   [customer?.firstName, customer?.lastName]
     .map((value) => String(value ?? '').trim())
@@ -561,9 +563,9 @@ const getCatalogOrderItems = (rawItems, customerId = null) => {
   }, [])
 }
 
-const getOrderTotals = (items) => {
+const getOrderTotals = (items, shippingPricingMode = shippingPricingModes.tiered) => {
   const subtotal = roundCurrency(items.reduce((sum, item) => sum + Number(item.unitPrice) * Number(item.quantity), 0))
-  const shipping = subtotal > 0 ? deliveryCost(subtotal) : 0
+  const shipping = subtotal > 0 ? getDeliveryCost(subtotal, shippingPricingMode) : 0
   const total = roundCurrency(subtotal + shipping)
 
   return {
@@ -1667,7 +1669,8 @@ const buildPaytrailItems = (items, shipping) => {
 }
 
 const createOrderRecord = ({ orders, customer, checkout, items, lang, paymentMethod, paytrail }) => {
-  const totals = getOrderTotals(items)
+  const shippingPricingMode = normalizeShippingPricingMode(customer?.shippingPricingMode)
+  const totals = getOrderTotals(items, shippingPricingMode)
   const contactName = customer.contactName || getOrderContactName(customer)
 
   return {
@@ -1679,6 +1682,7 @@ const createOrderRecord = ({ orders, customer, checkout, items, lang, paymentMet
     customerId: customer.id ?? null,
     paymentMethod,
     paymentStatus: paymentMethod === 'paytrail' ? 'pending' : 'invoice_pending',
+    shippingPricingMode,
     confirmationEmailSentAt: null,
     paytrail: paytrail ?? null,
     customer: {
@@ -2279,6 +2283,27 @@ app.put('/api/admin/customers/:customerId', requireAdmin, (req, res) => {
   })
 
   res.json({ ok: true, customer: toAdminCustomer(customer) })
+})
+
+app.put('/api/admin/customers/:customerId/shipping-pricing', requireAdmin, async (req, res) => {
+  const requestedMode = String(req.body?.shippingPricingMode ?? '').trim()
+  if (!Object.values(shippingPricingModes).includes(requestedMode)) {
+    res.status(400).json({ message: 'Invalid shipping pricing mode.' })
+    return
+  }
+
+  try {
+    const customer = await updateCustomerShippingPricingMode(req.params.customerId, requestedMode)
+    if (!customer) {
+      res.status(404).json({ message: 'Customer not found.' })
+      return
+    }
+
+    res.json({ ok: true, customer: toAdminCustomer(customer) })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to update shipping pricing mode.'
+    res.status(message.includes('changed during') ? 409 : 500).json({ message })
+  }
 })
 
 app.post('/api/admin/customers/:customerId/approve', requireAdmin, async (req, res) => {
@@ -2901,9 +2926,9 @@ app.post('/api/orders', async (req, res) => {
     }
 
     const orders = readOrders()
-    const subtotal = Number(payload.subtotal ?? 0)
-    const shipping = Number(payload.shipping ?? 0)
-    const total = Number(payload.total ?? 0)
+    const subtotal = roundCurrency(Number(payload.subtotal ?? 0))
+    const shipping = subtotal > 0 ? getDeliveryCost(subtotal) : 0
+    const total = roundCurrency(subtotal + shipping)
     const order = {
       id: makeOrderId(orders),
       lang,
@@ -2941,10 +2966,10 @@ app.post('/api/orders', async (req, res) => {
       subtotal,
       shipping,
       total,
-      vatAmount: Number(payload.vatAmount ?? vatFromNet(total)),
-      grossSubtotal: Number(payload.grossSubtotal ?? grossFromNet(subtotal)),
-      grossShipping: Number(payload.grossShipping ?? grossFromNet(shipping)),
-      grossTotal: Number(payload.grossTotal ?? grossFromNet(total)),
+      vatAmount: vatFromNet(total),
+      grossSubtotal: grossFromNet(subtotal),
+      grossShipping: grossFromNet(shipping),
+      grossTotal: grossFromNet(total),
     }
 
     orders.push(order)

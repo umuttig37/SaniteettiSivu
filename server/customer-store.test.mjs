@@ -61,7 +61,38 @@ test('old customers remain readable without rewriting the customer file', async 
   try {
     const customer = isolated.store.readCustomers()[0]
     assert.equal(isolated.store.toPublicCustomer(customer).eInvoiceAddress, '')
+    assert.equal(isolated.store.toPublicCustomer(customer).shippingPricingMode, 'tiered')
     assert.equal(fs.readFileSync(isolated.customersPath, 'utf8'), before)
+  } finally {
+    fs.rmSync(isolated.root, { recursive: true, force: true })
+  }
+})
+
+test('shipping pricing mode update changes only the selected customer setting and updatedAt', async () => {
+  const untouchedCustomer = {
+    ...baseCustomer,
+    id: 'customer-2',
+    email: 'toinen@example.test',
+    customData: { preserve: true },
+  }
+  const selectedCustomer = {
+    ...baseCustomer,
+    customData: { preserve: true },
+  }
+  const isolated = await createIsolatedStore([selectedCustomer, untouchedCustomer])
+
+  try {
+    const updated = await isolated.store.updateCustomerShippingPricingMode('customer-1', 'legacy')
+    assert.equal(updated.shippingPricingMode, 'legacy')
+
+    const stored = JSON.parse(fs.readFileSync(isolated.customersPath, 'utf8'))
+    const storedSelected = stored.find((customer) => customer.id === 'customer-1')
+    const { updatedAt: beforeUpdatedAt, ...beforeStable } = selectedCustomer
+    const { updatedAt: afterUpdatedAt, shippingPricingMode, ...afterStable } = storedSelected
+    assert.equal(shippingPricingMode, 'legacy')
+    assert.notEqual(afterUpdatedAt, beforeUpdatedAt)
+    assert.deepEqual(afterStable, beforeStable)
+    assert.deepEqual(stored.find((customer) => customer.id === 'customer-2'), untouchedCustomer)
   } finally {
     fs.rmSync(isolated.root, { recursive: true, force: true })
   }

@@ -1,0 +1,12 @@
+{
+  "legacy": {
+    "fee": 15,
+    "freeShippingThreshold": 300
+  },
+  "tiers": [
+    { "minimumSubtotal": 0, "fee": 28.9 },
+    { "minimumSubtotal": 60, "fee": 21.9 },
+    { "minimumSubtotal": 300, "fee": 14.9 },
+    { "minimumSubtotal": 800, "fee": 0 }
+  ]
+}

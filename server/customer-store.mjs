@@ -9,7 +9,7 @@ const customersFile = path.join(dataDir, 'customers.json')
 
 let customerCache = null
 let customerCacheMtimeMs = null
-let customerPasswordUpdateQueue = Promise.resolve()
+let customerAtomicUpdateQueue = Promise.resolve()
 let atomicWriteCounter = 0
 
 const ensureDataDir = () => {
@@ -29,15 +29,16 @@ export const ensureCustomerStore = () => {
 
 const normalizeEmail = (value) => String(value ?? '').trim().toLowerCase()
 const normalizeEInvoiceAddress = (value) => String(value ?? '').trim().slice(0, 100)
+const normalizeShippingPricingMode = (value) => String(value ?? '').trim() === 'legacy' ? 'legacy' : 'tiered'
 
 const isSameFileVersion = (before, after) =>
   before.size === after.size &&
   before.mtimeMs === after.mtimeMs &&
   (!before.ino || !after.ino || before.ino === after.ino)
 
-const queueCustomerPasswordUpdate = (operation) => {
-  const result = customerPasswordUpdateQueue.then(operation, operation)
-  customerPasswordUpdateQueue = result.catch(() => undefined)
+const queueCustomerAtomicUpdate = (operation) => {
+  const result = customerAtomicUpdateQueue.then(operation, operation)
+  customerAtomicUpdateQueue = result.catch(() => undefined)
   return result
 }
 
@@ -146,6 +147,9 @@ const normalizeCustomer = (customer) => {
     phone: String(customer?.phone ?? '').trim(),
     email: normalizeEmail(customer?.email),
     eInvoiceAddress: normalizeEInvoiceAddress(customer?.eInvoiceAddress) || undefined,
+    ...(Object.prototype.hasOwnProperty.call(customer ?? {}, 'shippingPricingMode')
+      ? { shippingPricingMode: normalizeShippingPricingMode(customer?.shippingPricingMode) }
+      : {}),
     passwordHash: String(customer?.passwordHash ?? '').trim(),
     passwordSalt: String(customer?.passwordSalt ?? '').trim(),
     defaultShippingAddress: normalizeAddress(customer?.defaultShippingAddress) ?? undefined,
@@ -235,7 +239,7 @@ export const verifyPassword = (password, customer) => {
 }
 
 const replaceCustomerPassword = (customerId, newPassword, currentPassword = null) =>
-  queueCustomerPasswordUpdate(async () => {
+  queueCustomerAtomicUpdate(async () => {
     ensureCustomerStore()
     const normalizedCustomerId = String(customerId ?? '').trim()
     if (!normalizedCustomerId) {
@@ -277,6 +281,38 @@ export const updateCustomerPassword = (customerId, newPassword) =>
 
 export const changeCustomerPassword = (customerId, currentPassword, newPassword) =>
   replaceCustomerPassword(customerId, newPassword, String(currentPassword ?? ''))
+
+export const updateCustomerShippingPricingMode = (customerId, shippingPricingMode) =>
+  queueCustomerAtomicUpdate(async () => {
+    ensureCustomerStore()
+    const normalizedCustomerId = String(customerId ?? '').trim()
+    if (!normalizedCustomerId) {
+      return null
+    }
+
+    const sourceVersion = fs.statSync(customersFile)
+    const parsed = JSON.parse(fs.readFileSync(customersFile, 'utf8'))
+    if (!Array.isArray(parsed)) {
+      throw new Error('Customer data is invalid. Existing customer data was not modified.')
+    }
+
+    const targetIndex = parsed.findIndex((customer) => String(customer?.id ?? '').trim() === normalizedCustomerId)
+    if (targetIndex < 0) {
+      return null
+    }
+
+    const nextCustomers = parsed.slice()
+    nextCustomers[targetIndex] = {
+      ...parsed[targetIndex],
+      shippingPricingMode: normalizeShippingPricingMode(shippingPricingMode),
+      updatedAt: new Date().toISOString(),
+    }
+
+    await writeRawCustomersAtomic(nextCustomers, sourceVersion)
+    const normalizedCustomers = nextCustomers.map(normalizeCustomer)
+    rememberCustomers(normalizedCustomers)
+    return normalizedCustomers[targetIndex]
+  })
 
 export const createCustomer = (input) => {
   const email = normalizeEmail(input?.email)
@@ -432,6 +468,7 @@ export const toPublicCustomer = (customer) => {
     phone: customer.phone,
     email: customer.email,
     eInvoiceAddress: customer.eInvoiceAddress ?? '',
+    shippingPricingMode: normalizeShippingPricingMode(customer.shippingPricingMode),
     defaultShippingAddress: customer.defaultShippingAddress ?? null,
     defaultBillingCompany: customer.defaultBillingCompany ?? customer.companyName,
     defaultBillingAddress: customer.defaultBillingAddress ?? null,
@@ -456,5 +493,6 @@ export const toAdminCustomer = (customer) => {
     phone: customer.phone,
     email: customer.email,
     eInvoiceAddress: customer.eInvoiceAddress ?? '',
+    shippingPricingMode: normalizeShippingPricingMode(customer.shippingPricingMode),
   }
 }

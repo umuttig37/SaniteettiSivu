@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react'
 import './App.css'
 import featureFlags from '../config/feature-flags.json'
+import shippingConfig from '../config/shipping.json'
 import brandLogo from './assets/paperitukkuLogo-removebg-preview.png'
 import heroBgImage from './assets/hero-background-new.jpg'
 import invoiceComparisonImage from './assets/invoice-comparison-savings.png'
@@ -12,6 +13,7 @@ import accountCircleIcon from './assets/ui-icons/account-circle.svg'
 import cartCircleIcon from './assets/ui-icons/cart-circle.svg'
 
 type Lang = 'fi' | 'en'
+type ShippingPricingMode = 'tiered' | 'legacy'
 
 type ProductOptionValue = {
   id: string
@@ -130,6 +132,7 @@ type CustomerProfile = {
   phone: string
   email: string
   eInvoiceAddress: string
+  shippingPricingMode: ShippingPricingMode
   defaultShippingAddress: CustomerAddress | null
   defaultBillingCompany: string
   defaultBillingAddress: CustomerAddress | null
@@ -225,7 +228,7 @@ type CartToast = {
   selectedOptionsText?: string
 }
 
-type FreeShippingToast = {
+type ShippingBenefitBanner = {
   id: number
   message: string
 }
@@ -306,6 +309,7 @@ type AdminCustomer = {
   phone: string
   email: string
   eInvoiceAddress: string
+  shippingPricingMode: ShippingPricingMode
 }
 
 type AdminCustomerDraft = Pick<
@@ -414,8 +418,10 @@ const deepFixText = <T,>(input: T): T => {
   return input
 }
 
-const freeShippingThreshold = 300
-const shippingFee = 15
+const shippingTiers = [...shippingConfig.tiers].sort((left, right) => left.minimumSubtotal - right.minimumSubtotal)
+const freeShippingThreshold = shippingTiers.at(-1)?.minimumSubtotal ?? 800
+const legacyShippingFee = Number(shippingConfig.legacy.fee)
+const legacyFreeShippingThreshold = Number(shippingConfig.legacy.freeShippingThreshold)
 const siteTimeZone = 'Europe/Helsinki'
 
 const rawText = {
@@ -435,8 +441,8 @@ const rawText = {
     productsTitle: 'Tuotteet',
     productsNote: '',
     productsBillingNote: 'Maksu laskulla',
-    productsShippingNote: `Toimitus: ${shippingFee} € alle ${freeShippingThreshold} € tilauksille`,
-    productsFreeShippingNote: `Ilmainen toimitus yli ${freeShippingThreshold} € tilauksille`,
+    productsShippingNote: 'Toimitusmaksu määräytyy tilauksen arvon mukaan',
+    productsFreeShippingNote: `Ilmainen toimitus vähintään ${freeShippingThreshold} € tilauksille`,
     featuredTitle: 'Suosittelemme juuri nyt',
     featuredText: 'Tutustu ajankohtaisiin suosikkeihimme ja löydä parhaat tuotteet helposti.',
     productsShown: 'Näkyvillä',
@@ -455,8 +461,6 @@ const rawText = {
     clearCart: 'Tyhjennä kori',
     cartAddedSingle: 'tuote lisätty ostoskoriin',
     cartAddedMulti: 'tuotetta lisätty ostoskoriin',
-    freeShippingHintPrefix: 'Tilaa vielä',
-    freeShippingHintSuffix: 'niin saat ilmaisen toimituksen.',
     checkoutTitle: 'Tilauksen tiedot',
     checkoutNote: 'Täytä ensin yhteystiedot, sitten laskutustiedot.',
     checkoutStepInfo: 'Yhteystiedot',
@@ -534,8 +538,8 @@ const rawText = {
     productsTitle: 'Products',
     productsNote: '',
     productsBillingNote: 'Pay by invoice',
-    productsShippingNote: `Delivery: ${shippingFee} € for orders below ${freeShippingThreshold} €`,
-    productsFreeShippingNote: `Free delivery for orders above ${freeShippingThreshold} €`,
+    productsShippingNote: 'Delivery fee is based on the order value',
+    productsFreeShippingNote: `Free delivery for orders of at least ${freeShippingThreshold} €`,
     featuredTitle: 'Recommended right now',
     featuredText: 'Browse current favorites and find the best products quickly.',
     productsShown: 'Showing',
@@ -554,8 +558,6 @@ const rawText = {
     clearCart: 'Clear cart',
     cartAddedSingle: 'item added to cart',
     cartAddedMulti: 'items added to cart',
-    freeShippingHintPrefix: 'Order',
-    freeShippingHintSuffix: 'more to get free delivery.',
     checkoutTitle: 'Order details',
     checkoutNote: 'First fill contact details, then billing details.',
     checkoutStepInfo: 'Contact details',
@@ -646,6 +648,14 @@ const termsSections = [
     ],
   },
   {
+    title: 'Toimitusehdot',
+    paragraphs: [
+      'Toimitamme tuotteita valtakunnallisesti Suomessa.',
+      'Toimitusmaksu pienenee tilausarvon kasvaessa ja maaraytyy automaattisesti ostoskorin arvon perusteella. Toimitusmaksut ja tilausrajat (alv 0 %): alle 60 euroa 28,90 euroa; 60-299,99 euroa 21,90 euroa; 300-799,99 euroa 14,90 euroa; vahintaan 800 euroa maksuton toimitus.',
+      'Pidatamme oikeuden veloittaa normaalin toimitusmaksun ylittavat lisakustannukset, jos toimitus edellyttaa poikkeavia jarjestelyja, aikataulutettuja toimituksia, erilliskasittelya tai muita asiakkaasta tai toimituspaikasta johtuvia lisatoimenpiteita.',
+    ],
+  },
+  {
     title: 'Tuotteiden saatavuus ja mahdolliset muutokset',
     paragraphs: [
       'Jos tilattu tuote on loppunut varastosta tai sita ei voida toimittaa tilauksen mukaisesti, voimme ehdottaa asiakkaalle vastaavaa korvaavaa tuotetta.',
@@ -708,14 +718,6 @@ const termsSections = [
     ],
   },
   {
-    title: 'Toimitusehdot',
-    paragraphs: [
-      'Toimitamme tuotteita valtakunnallisesti Suomessa.',
-      'Tilauksille, joiden arvo on alle 300 euroa (alv 0 %), lisataan toimitusmaksu 15 euroa (alv 0 %). Yli 300 euron (alv 0 %) tilauksille toimitus on maksuton, ellei tilaukselle synny erillisia lisakuluja.',
-      'Pidatamme oikeuden veloittaa normaalin toimitusmaksun ylittavat lisakustannukset, jos toimitus edellyttaa poikkeavia jarjestelyja, aikataulutettuja toimituksia, erilliskasittelya tai muita asiakkaasta tai toimituspaikasta johtuvia lisatoimenpiteita.',
-    ],
-  },
-  {
     title: 'Laskutus',
     paragraphs: [
       'Yritysasiakkaille tarjoamme mahdollisuuden laskulla maksamiseen hyvaksytyille yritystileille. Mahdollisista asiakaskohtaisista maksuehdoista sovitaan erikseen.',
@@ -762,6 +764,14 @@ const renderedTermsSections = [
     paragraphs: [
       'Verkkokaupassa n\u00E4kyv\u00E4t hinnat ovat voimassa toistaiseksi. Pid\u00E4t\u00E4mme oikeuden hintojen p\u00E4ivitt\u00E4miseen ilman ennakkoilmoitusta.',
       'Suomen Paperitukulla on oikeus perua tilaus, jos kyseess\u00E4 on ilmeinen ja olennainen hintavirhe. Selv\u00E4n\u00E4 hintavirheen\u00E4 voidaan pit\u00E4\u00E4 esimerkiksi tilannetta, jossa tuotteen hinnaksi on merkitty 0,00 euroa, hinta puuttuu kokonaan tai ilmoitettu hinta poikkeaa selv\u00E4sti tuotteen tavanomaisesta hintatasosta siten, ett\u00E4 virheen olisi pit\u00E4nyt olla ostajalle ilmeinen.',
+    ],
+  },
+  {
+    title: 'Toimitusehdot',
+    paragraphs: [
+      'Toimitamme tuotteita valtakunnallisesti Suomessa.',
+      'Toimitusmaksu pienenee tilausarvon kasvaessa ja m\u00E4\u00E4r\u00E4ytyy automaattisesti ostoskorin arvon perusteella. Toimitusmaksut ja tilausrajat (alv 0 %): alle 60 euroa 28,90 euroa; 60\u2013299,99 euroa 21,90 euroa; 300\u2013799,99 euroa 14,90 euroa; v\u00E4hint\u00E4\u00E4n 800 euroa maksuton toimitus.',
+      'Pid\u00E4t\u00E4mme oikeuden veloittaa normaalin toimitusmaksun ylitt\u00E4v\u00E4t lis\u00E4kustannukset, jos toimitus edellytt\u00E4\u00E4 poikkeavia j\u00E4rjestelyj\u00E4, aikataulutettuja toimituksia, erillisk\u00E4sittely\u00E4 tai muita asiakkaasta tai toimituspaikasta johtuvia lis\u00E4toimenpiteit\u00E4.',
     ],
   },
   {
@@ -824,14 +834,6 @@ const renderedTermsSections = [
     title: 'Omistuksen pid\u00E4tys',
     paragraphs: [
       'Tuotteet s\u00E4ilyv\u00E4t Suomen Paperitukun omaisuutena siihen saakka, kunnes niiden kauppahinta on kokonaisuudessaan maksettu.',
-    ],
-  },
-  {
-    title: 'Toimitusehdot',
-    paragraphs: [
-      'Toimitamme tuotteita valtakunnallisesti Suomessa.',
-      'Tilauksille, joiden arvo on alle 300 euroa (alv 0 %), lis\u00E4t\u00E4\u00E4n toimitusmaksu 15 euroa (alv 0 %). Yli 300 euron (alv 0 %) tilauksille toimitus on maksuton, ellei tilaukselle synny erillisi\u00E4 lis\u00E4kuluja.',
-      'Pid\u00E4t\u00E4mme oikeuden veloittaa normaalin toimitusmaksun ylitt\u00E4v\u00E4t lis\u00E4kustannukset, jos toimitus edellytt\u00E4\u00E4 poikkeavia j\u00E4rjestelyj\u00E4, aikataulutettuja toimituksia, erillisk\u00E4sittely\u00E4 tai muita asiakkaasta tai toimituspaikasta johtuvia lis\u00E4toimenpiteit\u00E4.',
     ],
   },
   {
@@ -1813,7 +1815,23 @@ const formatDateTime = (value: string, lang: Lang) => {
   }).format(new Date(value))
 }
 
-const deliveryCost = (subtotal: number) => (subtotal >= freeShippingThreshold ? 0 : shippingFee)
+const deliveryCost = (subtotal: number, pricingMode: ShippingPricingMode = 'tiered') => {
+  const normalizedSubtotal = Math.max(0, Number(subtotal) || 0)
+  if (pricingMode === 'legacy') {
+    return normalizedSubtotal < legacyFreeShippingThreshold ? legacyShippingFee : 0
+  }
+
+  let applicableFee = shippingTiers[0]?.fee ?? 0
+
+  for (const tier of shippingTiers) {
+    if (normalizedSubtotal < tier.minimumSubtotal) {
+      break
+    }
+    applicableFee = tier.fee
+  }
+
+  return applicableFee
+}
 
 const formatDelivery = (value: number, lang: Lang) => {
   if (value === 0) {
@@ -1822,20 +1840,54 @@ const formatDelivery = (value: number, lang: Lang) => {
   return `${formatPrice(value, lang)} €`
 }
 
-const getFreeShippingHint = (
-  remaining: number,
-  lang: Lang,
-  t: { freeShippingHintPrefix: string; freeShippingHintSuffix: string },
-) => {
-  if (remaining <= 0) {
-    return ''
+const getShippingTierIndex = (subtotal: number) => {
+  const normalizedSubtotal = Math.max(0, Number(subtotal) || 0)
+  let tierIndex = 0
+
+  shippingTiers.forEach((tier, index) => {
+    if (normalizedSubtotal >= tier.minimumSubtotal) {
+      tierIndex = index
+    }
+  })
+
+  return tierIndex
+}
+
+const getShippingBenefitMessage = (subtotal: number, lang: Lang, pricingMode: ShippingPricingMode = 'tiered') => {
+  if (pricingMode === 'legacy') {
+    if (subtotal >= legacyFreeShippingThreshold) {
+      return lang === 'fi'
+        ? 'Hienoa! Tilauksesi toimitetaan veloituksetta.'
+        : 'Great! Your order qualifies for free delivery.'
+    }
+
+    const remaining = roundCurrency(Math.max(0, legacyFreeShippingThreshold - subtotal))
+    return lang === 'fi'
+      ? `Tilaa vielä ${formatPrice(remaining, lang)} €, niin saat ilmaisen toimituksen!`
+      : `Order ${formatPrice(remaining, lang)} € more to get free delivery!`
   }
 
-  if (lang === 'fi') {
-    return `${t.freeShippingHintPrefix} ${formatPrice(remaining, lang)} € ${t.freeShippingHintSuffix}`
+  const currentTierIndex = getShippingTierIndex(subtotal)
+  const currentTier = shippingTiers[currentTierIndex]
+  const nextTier = shippingTiers[currentTierIndex + 1]
+
+  if (!currentTier || !nextTier) {
+    return lang === 'fi'
+      ? 'Hienoa! Tilauksesi toimitetaan veloituksetta.'
+      : 'Great! Your order qualifies for free delivery.'
   }
 
-  return `${t.freeShippingHintPrefix} ${formatPrice(remaining, lang)} € ${t.freeShippingHintSuffix}`
+  const remaining = roundCurrency(Math.max(0, nextTier.minimumSubtotal - subtotal))
+  if (nextTier.fee === 0) {
+    return lang === 'fi'
+      ? `Tilaa vielä ${formatPrice(remaining, lang)} €, niin saat ilmaisen toimituksen!`
+      : `Order ${formatPrice(remaining, lang)} € more to get free delivery!`
+  }
+
+  const savings = roundCurrency(currentTier.fee - nextTier.fee)
+  return lang === 'fi'
+    ? `Tilaa vielä ${formatPrice(remaining, lang)} €, niin säästät ${formatPrice(savings, lang)} € toimituskuluissa!`
+    : `Order ${formatPrice(remaining, lang)} € more to save ${formatPrice(savings, lang)} € on delivery!`
 }
 
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
@@ -2411,7 +2463,7 @@ function App() {
   const [, setCatalogLoading] = useState(!hasInitialCatalog)
   const [cart, setCart] = useState<Record<string, CartLine>>(() => readStoredCart())
   const [cartToast, setCartToast] = useState<CartToast | null>(null)
-  const [freeShippingToast, setFreeShippingToast] = useState<FreeShippingToast | null>(null)
+  const [shippingBenefitBanner, setShippingBenefitBanner] = useState<ShippingBenefitBanner | null>(null)
   const [orderSent, setOrderSent] = useState(Boolean(initialCheckoutSuccess))
   const [isAdminPage, setIsAdminPage] = useState(false)
   const [adminUser, setAdminUser] = useState('')
@@ -2540,7 +2592,7 @@ function App() {
   const [adminCustomerPricesError, setAdminCustomerPricesError] = useState('')
   const [adminCustomerPricesNotice, setAdminCustomerPricesNotice] = useState('')
   const [customerActionCustomerId, setCustomerActionCustomerId] = useState<string | null>(null)
-  const [customerActionType, setCustomerActionType] = useState<'approve' | 'delete' | 'save' | null>(null)
+  const [customerActionType, setCustomerActionType] = useState<'approve' | 'delete' | 'save' | 'shipping' | null>(null)
   const [shipActionOrderId, setShipActionOrderId] = useState<string | null>(null)
   const [deliverActionOrderId, setDeliverActionOrderId] = useState<string | null>(null)
   const isGuestCheckout = routeState.type === 'checkout' && routeState.guestCheckout && !customerProfile
@@ -3003,14 +3055,14 @@ function App() {
   }, [cartToast])
 
   useEffect(() => {
-    if (!freeShippingToast) {
+    if (!shippingBenefitBanner) {
       return
     }
     const timer = window.setTimeout(() => {
-      setFreeShippingToast(null)
-    }, 6000)
+      setShippingBenefitBanner(null)
+    }, 5000)
     return () => window.clearTimeout(timer)
-  }, [freeShippingToast])
+  }, [shippingBenefitBanner])
 
   useEffect(() => {
     setRouteState(getRouteFromUrl())
@@ -3328,8 +3380,6 @@ function App() {
     const qty = Math.max(1, quantity)
     const lineId = buildCartLineId(product.id, selectedOptions)
     const unitPrice = getResolvedUnitPrice(product, selectedOptions)
-    const nextSubtotal = subtotal + unitPrice * qty
-    const nextRemaining = Math.max(0, freeShippingThreshold - nextSubtotal)
     setCart((prev) => ({
       ...prev,
       [lineId]: {
@@ -3347,14 +3397,12 @@ function App() {
       linePrice: unitPrice * qty,
       selectedOptionsText: selectedOptions.length > 0 ? formatSelectedOptionsText(selectedOptions, ' • ') : undefined,
     })
-    setFreeShippingToast(
-      nextRemaining > 0
-        ? {
-            id: Date.now() + 1,
-            message: getFreeShippingHint(nextRemaining, lang, t),
-          }
-        : null,
-    )
+    const pricingMode = customerProfile?.shippingPricingMode ?? 'tiered'
+    const nextSubtotal = roundCurrency(subtotal + unitPrice * qty)
+    setShippingBenefitBanner({
+      id: Date.now(),
+      message: getShippingBenefitMessage(nextSubtotal, lang, pricingMode),
+    })
   }
 
   const updateCartLineQuantity = (lineId: string, delta: number) => {
@@ -3605,7 +3653,11 @@ function App() {
     .filter((item): item is CartLine & { product: Product } => Boolean(item))
   const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0)
   const subtotal = roundCurrency(cartItems.reduce((sum, item) => sum + getResolvedUnitPrice(item.product, item.selectedOptions) * item.quantity, 0))
-  const shipping = totalItems === 0 ? 0 : deliveryCost(subtotal)
+  const activeShippingPricingMode = customerProfile?.shippingPricingMode ?? 'tiered'
+  const activeFreeShippingThreshold = activeShippingPricingMode === 'legacy'
+    ? legacyFreeShippingThreshold
+    : freeShippingThreshold
+  const shipping = totalItems === 0 ? 0 : deliveryCost(subtotal, activeShippingPricingMode)
   const total = roundCurrency(subtotal + shipping)
   const vatAmount = roundCurrency(grossPrice(total) - total)
   const grossTotal = grossPrice(total)
@@ -3613,9 +3665,7 @@ function App() {
   const calculatedAtCheckoutText = lang === 'fi' ? 'Lasketaan kassalla' : 'Calculated at checkout'
   const deliverySummaryValue = totalItems === 0
     ? '-'
-    : showFinalPricing || shipping === 0
-      ? formatDelivery(shipping, lang)
-      : calculatedAtCheckoutText
+    : formatDelivery(shipping, lang)
   const vatSummaryValue = totalItems === 0
     ? '-'
     : showFinalPricing
@@ -3626,6 +3676,7 @@ function App() {
     : showFinalPricing
       ? `${formatPrice(grossTotal, lang)} €`
       : calculatedAtCheckoutText
+
   const validateCheckout = () => {
     if (!customerProfile && !isGuestCheckout) {
       return lang === 'fi' ? 'Kirjaudu sisään jatkaaksesi kassalle.' : 'Sign in to continue to checkout.'
@@ -4305,6 +4356,44 @@ function App() {
       setAdminCustomersNotice(lang === 'fi' ? 'Asiakastiedot tallennettiin.' : 'Customer details saved.')
     } catch {
       setAdminCustomersError(lang === 'fi' ? 'Asiakastietojen tallennus epäonnistui.' : 'Failed to save customer details.')
+    } finally {
+      setCustomerActionCustomerId(null)
+      setCustomerActionType(null)
+    }
+  }
+
+  const updateAdminCustomerShippingPricing = async (customerId: string, shippingPricingMode: ShippingPricingMode) => {
+    setCustomerActionCustomerId(customerId)
+    setCustomerActionType('shipping')
+    setAdminCustomersError('')
+    setAdminCustomersNotice('')
+
+    try {
+      const response = await adminFetch(`/api/admin/customers/${encodeURIComponent(customerId)}/shipping-pricing`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shippingPricingMode }),
+      })
+      const payload = (await response.json()) as { customer?: AdminCustomer; message?: string }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok || !payload.customer) {
+        setAdminCustomersError(payload.message ?? (lang === 'fi' ? 'Toimitusmallin tallennus epäonnistui.' : 'Failed to save delivery pricing.'))
+        return
+      }
+
+      setAdminCustomers((current) => current.map((customer) => (
+        customer.id === payload.customer!.id ? payload.customer! : customer
+      )))
+      setAdminCustomersNotice(
+        lang === 'fi'
+          ? `Tilin ${payload.customer.companyName} toimitusmalli tallennettiin.`
+          : `Delivery pricing for ${payload.customer.companyName} was saved.`,
+      )
+    } catch {
+      setAdminCustomersError(lang === 'fi' ? 'Toimitusmallin tallennus epäonnistui.' : 'Failed to save delivery pricing.')
     } finally {
       setCustomerActionCustomerId(null)
       setCustomerActionType(null)
@@ -5321,7 +5410,7 @@ function App() {
                 </span>
                 <div className="top-highlight-copy">
                   <strong>{lang === 'fi' ? 'Ilmainen toimitus' : 'Free delivery'}</strong>
-                  <span>{lang === 'fi' ? `yli ${freeShippingThreshold} € tilauksille` : `for orders over ${freeShippingThreshold} €`}</span>
+                  <span>{lang === 'fi' ? `vähintään ${activeFreeShippingThreshold} € tilauksille` : `for orders of at least ${activeFreeShippingThreshold} €`}</span>
                 </div>
               </div>
               <div className="top-highlight-card">
@@ -5446,10 +5535,10 @@ function App() {
         </div>
       )}
 
-      {!isAdminPage && freeShippingToast && routeState.type !== 'checkout' && routeState.type !== 'paytrail-return' && (
+      {!isAdminPage && shippingBenefitBanner && totalItems > 0 && routeState.type !== 'checkout' && routeState.type !== 'paytrail-return' && (
         <div className="free-shipping-banner" role="status" aria-live="polite">
-          <span className="free-shipping-banner-icon">!</span>
-          <span>{freeShippingToast.message}</span>
+          <span className="free-shipping-banner-icon">✓</span>
+          <span>{shippingBenefitBanner.message}</span>
         </div>
       )}
 
@@ -6431,6 +6520,34 @@ function App() {
                               <p>
                                 <strong>{lang === 'fi' ? 'Hyv\u00E4ksytty' : 'Approved'}:</strong> {customer.approvedAt ? formatDateTime(customer.approvedAt, lang) : '-'}
                               </p>
+                            </div>
+                            <div className="admin-customer-shipping-setting">
+                              <label htmlFor={`shipping-pricing-${customer.id}`}>
+                                <span>{lang === 'fi' ? 'Toimitusmalli' : 'Delivery pricing'}</span>
+                                <select
+                                  id={`shipping-pricing-${customer.id}`}
+                                  value={customer.shippingPricingMode ?? 'tiered'}
+                                  disabled={customerActionCustomerId === customer.id}
+                                  onChange={(event) => void updateAdminCustomerShippingPricing(
+                                    customer.id,
+                                    event.target.value as ShippingPricingMode,
+                                  )}
+                                >
+                                  <option value="tiered">
+                                    {lang === 'fi' ? 'Uusi porrastus (oletus)' : 'New tiered pricing (default)'}
+                                  </option>
+                                  <option value="legacy">
+                                    {lang === 'fi' ? 'Vanha: 15 € alle 300 €' : 'Legacy: €15 below €300'}
+                                  </option>
+                                </select>
+                              </label>
+                              <span className="muted small">
+                                {customerActionCustomerId === customer.id && customerActionType === 'shipping'
+                                  ? (lang === 'fi' ? 'Tallennetaan...' : 'Saving...')
+                                  : customer.shippingPricingMode === 'legacy'
+                                    ? (lang === 'fi' ? 'Ilmainen toimitus vähintään 300 €.' : 'Free delivery from €300.')
+                                    : (lang === 'fi' ? 'Uusi toimitusmaksuporrastus on käytössä.' : 'New delivery fee tiers are active.')}
+                              </span>
                             </div>
                             {adminCustomerDraft?.id === customer.id && (
                               <div className="admin-customer-edit">
