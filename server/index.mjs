@@ -21,12 +21,21 @@ import {
   getProductMediaAsset,
 } from './catalog-store.mjs'
 import {
+  applyCustomerPriceItems,
   deleteCustomerPrice,
   ensureCustomerPriceStore,
   getCustomerPriceMap,
   readCustomerPrices,
   setCustomerPrice,
 } from './customer-price-store.mjs'
+import {
+  readCustomerPriceTemplates,
+  saveCustomerPriceTemplate,
+} from './customer-price-template-store.mjs'
+import {
+  buildCustomerPriceTemplatePreview,
+  renderCustomerPricesXml,
+} from './customer-price-tools.mjs'
 import {
   getCategoryPath,
   renderProductOgSvg,
@@ -2339,6 +2348,159 @@ app.delete('/api/admin/customers/:customerId', requireAdmin, (req, res) => {
     ok: true,
     customer: toAdminCustomer(customer),
   })
+})
+
+const validateCustomerPriceTemplateItems = (items) => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return 'Template must contain at least one product.'
+  }
+
+  const productIds = new Set(readCatalog().products.map((product) => product.id))
+  for (const item of items) {
+    const productId = String(item?.productId ?? '').trim()
+    const price = Number(String(item?.price ?? '').replace(',', '.'))
+    if (!productId || !productIds.has(productId)) {
+      return 'Template contains a product that does not exist.'
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      return 'Every template price must be a positive number.'
+    }
+  }
+  return null
+}
+
+const getTemplateTargetCustomers = (customerIds) => {
+  const ids = [...new Set(
+    (Array.isArray(customerIds) ? customerIds : [])
+      .map((customerId) => String(customerId ?? '').trim())
+      .filter(Boolean),
+  )]
+  const customerMap = new Map(readCustomers().map((customer) => [customer.id, customer]))
+  if (ids.length === 0 || ids.some((customerId) => !customerMap.has(customerId))) {
+    return null
+  }
+  return ids
+}
+
+const getCustomerPriceTemplatePreview = (template, customerIds) => buildCustomerPriceTemplatePreview({
+  template,
+  customerIds,
+  prices: readCustomerPrices(),
+  customers: readCustomers(),
+  products: readCatalog().products,
+})
+
+app.get('/api/admin/customer-prices-export.xml', requireAdmin, (req, res) => {
+  const generatedAt = new Date().toISOString()
+  const xml = renderCustomerPricesXml({
+    prices: readCustomerPrices(),
+    customers: readCustomers(),
+    products: readCatalog().products,
+    generatedAt,
+  })
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8')
+  res.setHeader('Content-Disposition', `attachment; filename="tarjoushinnat-${generatedAt.slice(0, 10)}.xml"`)
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.send(xml)
+})
+
+app.get('/api/admin/customer-price-templates', requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.json({ templates: readCustomerPriceTemplates() })
+})
+
+app.post('/api/admin/customer-price-templates', requireAdmin, (req, res) => {
+  const name = String(req.body?.name ?? '').trim()
+  const items = Array.isArray(req.body?.items) ? req.body.items : []
+  const validationError = !name ? 'Template name is required.' : validateCustomerPriceTemplateItems(items)
+  if (validationError) {
+    res.status(400).json({ message: validationError })
+    return
+  }
+
+  const template = saveCustomerPriceTemplate({ name, items })
+  res.status(201).json({ ok: true, template })
+})
+
+app.put('/api/admin/customer-price-templates/:templateId', requireAdmin, (req, res) => {
+  const name = String(req.body?.name ?? '').trim()
+  const items = Array.isArray(req.body?.items) ? req.body.items : []
+  const expectedUpdatedAt = String(req.body?.expectedUpdatedAt ?? '').trim()
+  const validationError = !name ? 'Template name is required.' : validateCustomerPriceTemplateItems(items)
+  if (validationError) {
+    res.status(400).json({ message: validationError })
+    return
+  }
+  if (!expectedUpdatedAt) {
+    res.status(400).json({ message: 'Template version is required. Reload the template before saving.' })
+    return
+  }
+
+  try {
+    const template = saveCustomerPriceTemplate({
+      id: req.params.templateId,
+      name,
+      items,
+      expectedUpdatedAt,
+    })
+    res.json({ ok: true, template })
+  } catch (error) {
+    if (error?.code === 'TEMPLATE_NOT_FOUND') {
+      res.status(404).json({ message: error.message })
+      return
+    }
+    if (error?.code === 'TEMPLATE_CHANGED') {
+      res.status(409).json({ message: error.message })
+      return
+    }
+    throw error
+  }
+})
+
+app.post('/api/admin/customer-price-templates/:templateId/preview', requireAdmin, (req, res) => {
+  const template = readCustomerPriceTemplates().find((item) => item.id === req.params.templateId)
+  if (!template) {
+    res.status(404).json({ message: 'Template not found.' })
+    return
+  }
+  const customerIds = getTemplateTargetCustomers(req.body?.customerIds)
+  if (!customerIds) {
+    res.status(400).json({ message: 'Select at least one valid customer.' })
+    return
+  }
+
+  try {
+    const preview = getCustomerPriceTemplatePreview(template, customerIds)
+    res.json({ ...preview, customerCount: customerIds.length })
+  } catch (error) {
+    res.status(409).json({ message: error instanceof Error ? error.message : 'Preview could not be created.' })
+  }
+})
+
+app.post('/api/admin/customer-price-templates/:templateId/apply', requireAdmin, (req, res) => {
+  const template = readCustomerPriceTemplates().find((item) => item.id === req.params.templateId)
+  if (!template) {
+    res.status(404).json({ message: 'Template not found.' })
+    return
+  }
+  const customerIds = getTemplateTargetCustomers(req.body?.customerIds)
+  if (!customerIds) {
+    res.status(400).json({ message: 'Select at least one valid customer.' })
+    return
+  }
+
+  try {
+    const preview = getCustomerPriceTemplatePreview(template, customerIds)
+    if (!req.body?.previewToken || req.body.previewToken !== preview.previewToken) {
+      res.status(409).json({ message: 'Prices or selections changed after preview. Create a new preview before applying.' })
+      return
+    }
+
+    const changes = applyCustomerPriceItems({ customerIds, items: template.items })
+    res.json({ ok: true, changes, customerCount: customerIds.length })
+  } catch (error) {
+    res.status(409).json({ message: error instanceof Error ? error.message : 'Template could not be applied.' })
+  }
 })
 
 app.get('/api/admin/customer-prices/:customerId', requireAdmin, (req, res) => {

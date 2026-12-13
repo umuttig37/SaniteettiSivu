@@ -325,6 +325,38 @@ type AdminCustomerPrice = {
   updatedAt: string
 }
 
+type AdminPriceTemplateItem = {
+  productId: string
+  price: number
+}
+
+type AdminPriceTemplate = {
+  id: string
+  name: string
+  items: AdminPriceTemplateItem[]
+  createdAt: string
+  updatedAt: string
+}
+
+type AdminPriceTemplatePreviewChange = {
+  customerId: string
+  companyName: string
+  productId: string
+  productName: string
+  productNumber: string
+  variant: string
+  currentPrice: number | null
+  newPrice: number
+}
+
+type AdminPriceTemplatePreview = {
+  templateId: string
+  customerIds: string[]
+  changes: AdminPriceTemplatePreviewChange[]
+  previewToken: string
+  customerCount: number
+}
+
 type InvoiceComparisonStatus = 'new' | 'processing' | 'offer_sent' | 'done'
 
 type AdminInvoiceComparison = {
@@ -2601,6 +2633,19 @@ function App() {
   const [adminCustomerPricesLoading, setAdminCustomerPricesLoading] = useState(false)
   const [adminCustomerPricesError, setAdminCustomerPricesError] = useState('')
   const [adminCustomerPricesNotice, setAdminCustomerPricesNotice] = useState('')
+  const [adminPriceTemplates, setAdminPriceTemplates] = useState<AdminPriceTemplate[]>([])
+  const [adminPriceTemplatesLoading, setAdminPriceTemplatesLoading] = useState(false)
+  const [adminPriceTemplatesError, setAdminPriceTemplatesError] = useState('')
+  const [adminPriceTemplatesNotice, setAdminPriceTemplatesNotice] = useState('')
+  const [adminPriceTemplateId, setAdminPriceTemplateId] = useState('')
+  const [adminPriceTemplateName, setAdminPriceTemplateName] = useState('')
+  const [adminPriceTemplateUpdatedAt, setAdminPriceTemplateUpdatedAt] = useState('')
+  const [adminPriceTemplateItems, setAdminPriceTemplateItems] = useState<AdminPriceTemplateItem[]>([])
+  const [adminPriceTemplateQuery, setAdminPriceTemplateQuery] = useState('')
+  const [adminPriceTemplateProductId, setAdminPriceTemplateProductId] = useState('')
+  const [adminPriceTemplateValue, setAdminPriceTemplateValue] = useState('')
+  const [adminPriceTemplateCustomerIds, setAdminPriceTemplateCustomerIds] = useState<string[]>([])
+  const [adminPriceTemplatePreview, setAdminPriceTemplatePreview] = useState<AdminPriceTemplatePreview | null>(null)
   const [customerActionCustomerId, setCustomerActionCustomerId] = useState<string | null>(null)
   const [customerActionType, setCustomerActionType] = useState<'approve' | 'delete' | 'save' | 'shipping' | null>(null)
   const [shipActionOrderId, setShipActionOrderId] = useState<string | null>(null)
@@ -2744,8 +2789,18 @@ function App() {
       .filter((product) => !query || matchesProductSearch(query, [product.name, product.sku]))
       .sort((left, right) => left.name.localeCompare(right.name, 'fi'))
   }, [adminPriceQuery, productCatalog])
+  const adminPriceTemplateProducts = useMemo(() => {
+    const query = adminPriceTemplateQuery.trim()
+    return [...productCatalog]
+      .filter((product) => !query || matchesProductSearch(query, [product.name, product.sku]))
+      .sort((left, right) => left.name.localeCompare(right.name, 'fi'))
+  }, [adminPriceTemplateQuery, productCatalog])
   const selectedAdminPriceCustomer = adminCustomers.find((customer) => customer.id === adminPriceCustomerId) ?? null
   const selectedAdminPriceProduct = productCatalog.find((product) => product.id === adminPriceProductId) ?? null
+  const selectedAdminPriceTemplate = adminPriceTemplates.find((template) => template.id === adminPriceTemplateId) ?? null
+  const adminPriceTemplateHasUnsavedChanges = !selectedAdminPriceTemplate
+    || selectedAdminPriceTemplate.name !== adminPriceTemplateName.trim()
+    || JSON.stringify(selectedAdminPriceTemplate.items) !== JSON.stringify(adminPriceTemplateItems)
   const showFeaturedHomeSection = activeCategory === 'all' && productQuery.trim() === ''
   const minDeliveryDate = getEarliestDeliveryDate()
 
@@ -3290,6 +3345,7 @@ function App() {
       void loadAdminOrders()
       void loadAdminInvoiceComparisons()
       void loadAdminCustomers()
+      void loadAdminPriceTemplates()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdminPage, adminAuthed])
@@ -4122,6 +4178,8 @@ function App() {
     setAdminCustomerPrices([])
     setAdminCustomerPricesError('')
     setAdminCustomerPricesNotice('')
+    setAdminPriceTemplates([])
+    resetAdminPriceTemplateState()
     setCustomerActionCustomerId(null)
     setCustomerActionType(null)
     setAdminError(lang === 'fi' ? 'Kirjautuminen vanheni. Kirjaudu uudelleen.' : 'Your session expired. Please sign in again.')
@@ -4187,6 +4245,8 @@ function App() {
     setAdminCustomerPrices([])
     setAdminCustomerPricesError('')
     setAdminCustomerPricesNotice('')
+    setAdminPriceTemplates([])
+    resetAdminPriceTemplateState()
     setCustomerActionCustomerId(null)
     setCustomerActionType(null)
   }
@@ -4407,6 +4467,240 @@ function App() {
     } finally {
       setCustomerActionCustomerId(null)
       setCustomerActionType(null)
+    }
+  }
+
+  const resetAdminPriceTemplateState = () => {
+    setAdminPriceTemplatesLoading(false)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+    setAdminPriceTemplateId('')
+    setAdminPriceTemplateName('')
+    setAdminPriceTemplateUpdatedAt('')
+    setAdminPriceTemplateItems([])
+    setAdminPriceTemplateQuery('')
+    setAdminPriceTemplateProductId('')
+    setAdminPriceTemplateValue('')
+    setAdminPriceTemplateCustomerIds([])
+    setAdminPriceTemplatePreview(null)
+  }
+
+  const loadAdminPriceTemplates = async () => {
+    setAdminPriceTemplatesLoading(true)
+    setAdminPriceTemplatesError('')
+    try {
+      const response = await adminFetch('/api/admin/customer-price-templates')
+      const payload = (await response.json()) as { templates?: AdminPriceTemplate[]; message?: string }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok) {
+        setAdminPriceTemplatesError(payload.message ?? (lang === 'fi' ? 'Tarjouspohjien haku ep\u00E4onnistui.' : 'Failed to load templates.'))
+        return
+      }
+      setAdminPriceTemplates(Array.isArray(payload.templates) ? payload.templates : [])
+    } catch {
+      setAdminPriceTemplatesError(lang === 'fi' ? 'Tarjouspohjien haku ep\u00E4onnistui.' : 'Failed to load templates.')
+    } finally {
+      setAdminPriceTemplatesLoading(false)
+    }
+  }
+
+  const selectAdminPriceTemplate = (templateId: string) => {
+    const template = adminPriceTemplates.find((item) => item.id === templateId)
+    setAdminPriceTemplateId(template?.id ?? '')
+    setAdminPriceTemplateName(template?.name ?? '')
+    setAdminPriceTemplateUpdatedAt(template?.updatedAt ?? '')
+    setAdminPriceTemplateItems(template?.items ?? [])
+    setAdminPriceTemplateProductId('')
+    setAdminPriceTemplateValue('')
+    setAdminPriceTemplateCustomerIds([])
+    setAdminPriceTemplatePreview(null)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+  }
+
+  const addAdminPriceTemplateItem = () => {
+    const price = Number(adminPriceTemplateValue.trim().replace(',', '.'))
+    if (!adminPriceTemplateProductId || !Number.isFinite(price) || price <= 0) {
+      setAdminPriceTemplatesError(
+        lang === 'fi' ? 'Valitse tuote ja anna kelvollinen tarjoushinta.' : 'Select a product and enter a valid price.',
+      )
+      return
+    }
+
+    setAdminPriceTemplateItems((current) => {
+      const nextItem = { productId: adminPriceTemplateProductId, price: Math.round(price * 100) / 100 }
+      return current.some((item) => item.productId === nextItem.productId)
+        ? current.map((item) => (item.productId === nextItem.productId ? nextItem : item))
+        : [...current, nextItem]
+    })
+    setAdminPriceTemplateProductId('')
+    setAdminPriceTemplateValue('')
+    setAdminPriceTemplatePreview(null)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+  }
+
+  const saveAdminPriceTemplate = async () => {
+    if (!adminPriceTemplateName.trim() || adminPriceTemplateItems.length === 0) {
+      setAdminPriceTemplatesError(
+        lang === 'fi' ? 'Anna pohjalle nimi ja lis\u00E4\u00E4 v\u00E4hint\u00E4\u00E4n yksi tuote.' : 'Name the template and add at least one product.',
+      )
+      return
+    }
+
+    setAdminPriceTemplatesLoading(true)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+    try {
+      const response = await adminFetch(
+        adminPriceTemplateId
+          ? `/api/admin/customer-price-templates/${encodeURIComponent(adminPriceTemplateId)}`
+          : '/api/admin/customer-price-templates',
+        {
+          method: adminPriceTemplateId ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: adminPriceTemplateName.trim(),
+            items: adminPriceTemplateItems,
+            expectedUpdatedAt: adminPriceTemplateUpdatedAt || undefined,
+          }),
+        },
+      )
+      const payload = (await response.json()) as { template?: AdminPriceTemplate; message?: string }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok || !payload.template) {
+        setAdminPriceTemplatesError(payload.message ?? (lang === 'fi' ? 'Tarjouspohjan tallennus ep\u00E4onnistui.' : 'Failed to save the template.'))
+        return
+      }
+
+      setAdminPriceTemplates((current) => {
+        const exists = current.some((template) => template.id === payload.template!.id)
+        return exists
+          ? current.map((template) => (template.id === payload.template!.id ? payload.template! : template))
+          : [...current, payload.template!]
+      })
+      setAdminPriceTemplateId(payload.template.id)
+      setAdminPriceTemplateName(payload.template.name)
+      setAdminPriceTemplateUpdatedAt(payload.template.updatedAt)
+      setAdminPriceTemplateItems(payload.template.items)
+      setAdminPriceTemplatePreview(null)
+      setAdminPriceTemplatesNotice(lang === 'fi' ? 'Tarjouspohja tallennettiin.' : 'Template saved.')
+    } catch {
+      setAdminPriceTemplatesError(lang === 'fi' ? 'Tarjouspohjan tallennus ep\u00E4onnistui.' : 'Failed to save the template.')
+    } finally {
+      setAdminPriceTemplatesLoading(false)
+    }
+  }
+
+  const previewAdminPriceTemplate = async () => {
+    if (!adminPriceTemplateId || adminPriceTemplateCustomerIds.length === 0) {
+      setAdminPriceTemplatesError(
+        lang === 'fi' ? 'Tallenna pohja ja valitse v\u00E4hint\u00E4\u00E4n yksi asiakas.' : 'Save the template and select at least one customer.',
+      )
+      return
+    }
+
+    setAdminPriceTemplatesLoading(true)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+    try {
+      const response = await adminFetch(
+        `/api/admin/customer-price-templates/${encodeURIComponent(adminPriceTemplateId)}/preview`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: adminPriceTemplateCustomerIds }),
+        },
+      )
+      const payload = (await response.json()) as {
+        changes?: AdminPriceTemplatePreviewChange[]
+        previewToken?: string
+        customerCount?: number
+        message?: string
+      }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok || !payload.previewToken || !Array.isArray(payload.changes)) {
+        setAdminPriceTemplatesError(payload.message ?? (lang === 'fi' ? 'Esikatselu ep\u00E4onnistui.' : 'Failed to create preview.'))
+        return
+      }
+
+      setAdminPriceTemplatePreview({
+        templateId: adminPriceTemplateId,
+        customerIds: [...adminPriceTemplateCustomerIds],
+        changes: payload.changes,
+        previewToken: payload.previewToken,
+        customerCount: payload.customerCount ?? adminPriceTemplateCustomerIds.length,
+      })
+    } catch {
+      setAdminPriceTemplatesError(lang === 'fi' ? 'Esikatselu ep\u00E4onnistui.' : 'Failed to create preview.')
+    } finally {
+      setAdminPriceTemplatesLoading(false)
+    }
+  }
+
+  const applyAdminPriceTemplate = async () => {
+    const preview = adminPriceTemplatePreview
+    if (!preview || preview.templateId !== adminPriceTemplateId) {
+      return
+    }
+    const confirmed = window.confirm(
+      lang === 'fi'
+        ? `Vahvista ${preview.changes.length} tarjoushintamuutosta ${preview.customerCount} asiakkaalle. Muita asiakashintoja ei muuteta.`
+        : `Confirm ${preview.changes.length} price changes for ${preview.customerCount} customers. Other prices are not changed.`,
+    )
+    if (!confirmed) {
+      return
+    }
+
+    setAdminPriceTemplatesLoading(true)
+    setAdminPriceTemplatesError('')
+    setAdminPriceTemplatesNotice('')
+    try {
+      const response = await adminFetch(
+        `/api/admin/customer-price-templates/${encodeURIComponent(adminPriceTemplateId)}/apply`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerIds: preview.customerIds,
+            previewToken: preview.previewToken,
+          }),
+        },
+      )
+      const payload = (await response.json()) as { changes?: unknown[]; message?: string }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok || !Array.isArray(payload.changes)) {
+        setAdminPriceTemplatesError(payload.message ?? (lang === 'fi' ? 'Tarjoushintojen p\u00E4ivitys ep\u00E4onnistui.' : 'Failed to apply prices.'))
+        setAdminPriceTemplatePreview(null)
+        return
+      }
+
+      if (adminPriceCustomerId && preview.customerIds.includes(adminPriceCustomerId)) {
+        await loadAdminCustomerPrices(adminPriceCustomerId)
+      }
+      setAdminPriceTemplatePreview(null)
+      setAdminPriceTemplatesNotice(
+        lang === 'fi'
+          ? `${payload.changes.length} tarjoushintaa p\u00E4ivitettiin. Muut asiakashinnat s\u00E4ilyiv\u00E4t ennallaan.`
+          : `${payload.changes.length} prices updated. Other customer prices were preserved.`,
+      )
+    } catch {
+      setAdminPriceTemplatesError(lang === 'fi' ? 'Tarjoushintojen p\u00E4ivitys ep\u00E4onnistui.' : 'Failed to apply prices.')
+      setAdminPriceTemplatePreview(null)
+    } finally {
+      setAdminPriceTemplatesLoading(false)
     }
   }
 
@@ -6348,17 +6642,262 @@ function App() {
                             : 'Set the price for the smallest unit. Case and pallet prices are calculated automatically from their unit quantities. Products without an override use the regular store price.'}
                         </span>
                       </div>
-                      {adminPriceCustomerId && (
-                        <button
-                          className="ghost tiny"
-                          type="button"
-                          onClick={() => void loadAdminCustomerPrices(adminPriceCustomerId)}
-                          disabled={adminCustomerPricesLoading}
-                        >
-                          {lang === 'fi' ? 'Päivitä' : 'Refresh'}
-                        </button>
-                      )}
+                      <div className="admin-price-header-actions">
+                        <a className="ghost tiny" href="/api/admin/customer-prices-export.xml">
+                          {lang === 'fi' ? 'Vie tarjoushinnat (XML)' : 'Export offer prices (XML)'}
+                        </a>
+                        {adminPriceCustomerId && (
+                          <button
+                            className="ghost tiny"
+                            type="button"
+                            onClick={() => void loadAdminCustomerPrices(adminPriceCustomerId)}
+                            disabled={adminCustomerPricesLoading}
+                          >
+                            {lang === 'fi' ? 'Päivitä' : 'Refresh'}
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    <details className="admin-price-details">
+                      <summary className="admin-categories-toggle">
+                        <span className="admin-categories-label-closed">
+                          {lang === 'fi' ? 'Avaa asiakashinnat' : 'Show customer prices'}
+                        </span>
+                        <span className="admin-categories-label-open">
+                          {lang === 'fi' ? 'Piilota asiakashinnat' : 'Hide customer prices'}
+                        </span>
+                      </summary>
+                      <div className="admin-price-details-content">
+                    <section className="admin-price-templates">
+                      <div className="admin-orders-head">
+                        <div className="admin-section-title">
+                          <h4>{lang === 'fi' ? 'Tarjouspohjat' : 'Offer price templates'}</h4>
+                          <span className="muted small">
+                            {lang === 'fi'
+                              ? 'Pohja päivittää vain siihen lisättyjen tuotteiden hinnat. Muut asiakaskohtaiset hinnat säilyvät ennallaan.'
+                              : 'A template updates only its included products. All other customer-specific prices are preserved.'}
+                          </span>
+                        </div>
+                        <button className="ghost tiny" type="button" onClick={() => selectAdminPriceTemplate('')}>
+                          {lang === 'fi' ? 'Uusi pohja' : 'New template'}
+                        </button>
+                      </div>
+
+                      <div className="admin-price-template-editor">
+                        <label>
+                          <span>{lang === 'fi' ? 'Tallennettu pohja' : 'Saved template'}</span>
+                          <select value={adminPriceTemplateId} onChange={(event) => selectAdminPriceTemplate(event.target.value)}>
+                            <option value="">{lang === 'fi' ? 'Uusi tarjouspohja' : 'New price template'}</option>
+                            {adminPriceTemplates.map((template) => (
+                              <option key={template.id} value={template.id}>{template.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>{lang === 'fi' ? 'Pohjan nimi' : 'Template name'}</span>
+                          <input
+                            value={adminPriceTemplateName}
+                            onChange={(event) => {
+                              setAdminPriceTemplateName(event.target.value)
+                              setAdminPriceTemplatePreview(null)
+                            }}
+                            placeholder={lang === 'fi' ? 'Esim. Sopimushinnat 2027' : 'For example Contract prices 2027'}
+                          />
+                        </label>
+                        <label>
+                          <span>{lang === 'fi' ? 'Hae tuotetta' : 'Search products'}</span>
+                          <input
+                            value={adminPriceTemplateQuery}
+                            onChange={(event) => setAdminPriceTemplateQuery(event.target.value)}
+                            placeholder={lang === 'fi' ? 'Tuotteen nimi tai SKU' : 'Product name or SKU'}
+                          />
+                        </label>
+                        <label>
+                          <span>{lang === 'fi' ? 'Tuote' : 'Product'}</span>
+                          <select
+                            value={adminPriceTemplateProductId}
+                            onChange={(event) => {
+                              const productId = event.target.value
+                              setAdminPriceTemplateProductId(productId)
+                              const currentItem = adminPriceTemplateItems.find((item) => item.productId === productId)
+                              setAdminPriceTemplateValue(currentItem ? String(currentItem.price) : '')
+                            }}
+                          >
+                            <option value="">{lang === 'fi' ? 'Valitse tuote' : 'Select product'}</option>
+                            {adminPriceTemplateProducts.map((product) => (
+                              <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>{lang === 'fi' ? 'Tarjoushinta / pienin yksikkö (alv 0 %)' : 'Offer price / smallest unit (VAT 0%)'}</span>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={adminPriceTemplateValue}
+                            onChange={(event) => setAdminPriceTemplateValue(event.target.value)}
+                            placeholder="0,00"
+                          />
+                        </label>
+                        <button className="ghost" type="button" onClick={addAdminPriceTemplateItem}>
+                          {lang === 'fi' ? 'Lisää tai päivitä tuote' : 'Add or update product'}
+                        </button>
+                      </div>
+
+                      <div className="admin-price-template-items">
+                        {adminPriceTemplateItems.map((item) => {
+                          const product = productCatalog.find((current) => current.id === item.productId)
+                          return (
+                            <div className="admin-price-row" key={item.productId}>
+                              <div>
+                                <strong>{product?.name ?? item.productId}</strong>
+                                <p className="muted small">
+                                  {product?.sku ?? item.productId}
+                                  {product ? ` · ${getBaseUnitLabel(product, lang)}` : ''}
+                                </p>
+                              </div>
+                              <div className="admin-price-row-actions">
+                                <strong>{formatPrice(item.price, lang)} €</strong>
+                                <button
+                                  className="ghost tiny"
+                                  type="button"
+                                  onClick={() => {
+                                    setAdminPriceTemplateProductId(item.productId)
+                                    setAdminPriceTemplateValue(String(item.price))
+                                  }}
+                                >
+                                  {lang === 'fi' ? 'Muokkaa' : 'Edit'}
+                                </button>
+                                <button
+                                  className="ghost tiny danger"
+                                  type="button"
+                                  onClick={() => {
+                                    setAdminPriceTemplateItems((current) => current.filter((entry) => entry.productId !== item.productId))
+                                    setAdminPriceTemplatePreview(null)
+                                  }}
+                                >
+                                  {lang === 'fi' ? 'Poista pohjasta' : 'Remove from template'}
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                        {adminPriceTemplateItems.length === 0 && (
+                          <p className="muted small">{lang === 'fi' ? 'Pohjaan ei ole vielä lisätty tuotteita.' : 'No products have been added yet.'}</p>
+                        )}
+                      </div>
+
+                      <button
+                        className="primary admin-price-template-save"
+                        type="button"
+                        disabled={adminPriceTemplatesLoading || !adminPriceTemplateName.trim() || adminPriceTemplateItems.length === 0}
+                        onClick={() => void saveAdminPriceTemplate()}
+                      >
+                        {lang === 'fi' ? 'Tallenna tarjouspohja' : 'Save template'}
+                      </button>
+
+                      <div className="admin-price-template-targets">
+                        <div className="admin-orders-head">
+                          <div>
+                            <strong>{lang === 'fi' ? 'Kohdista asiakkaille' : 'Apply to customers'}</strong>
+                            <p className="muted small">
+                              {lang === 'fi' ? `${adminPriceTemplateCustomerIds.length} asiakasta valittu` : `${adminPriceTemplateCustomerIds.length} customers selected`}
+                            </p>
+                          </div>
+                          <button
+                            className="ghost tiny"
+                            type="button"
+                            onClick={() => {
+                              setAdminPriceTemplateCustomerIds((current) => (
+                                current.length === adminCustomers.length ? [] : adminCustomers.map((customer) => customer.id)
+                              ))
+                              setAdminPriceTemplatePreview(null)
+                            }}
+                          >
+                            {adminPriceTemplateCustomerIds.length === adminCustomers.length && adminCustomers.length > 0
+                              ? (lang === 'fi' ? 'Poista kaikki valinnat' : 'Clear all')
+                              : (lang === 'fi' ? 'Valitse kaikki' : 'Select all')}
+                          </button>
+                        </div>
+                        <div className="admin-price-customer-options">
+                          {adminCustomers.map((customer) => (
+                            <label key={customer.id}>
+                              <input
+                                type="checkbox"
+                                checked={adminPriceTemplateCustomerIds.includes(customer.id)}
+                                onChange={() => {
+                                  setAdminPriceTemplateCustomerIds((current) => (
+                                    current.includes(customer.id)
+                                      ? current.filter((id) => id !== customer.id)
+                                      : [...current, customer.id]
+                                  ))
+                                  setAdminPriceTemplatePreview(null)
+                                }}
+                              />
+                              <span><strong>{customer.companyName}</strong><small>{customer.email}</small></span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      {adminPriceTemplateHasUnsavedChanges && adminPriceTemplateId && (
+                        <p className="muted small">
+                          {lang === 'fi' ? 'Tallenna pohjan muutokset ennen esikatselua.' : 'Save template changes before previewing.'}
+                        </p>
+                      )}
+                      <button
+                        className="ghost admin-price-template-preview-button"
+                        type="button"
+                        disabled={adminPriceTemplatesLoading || !adminPriceTemplateId || adminPriceTemplateHasUnsavedChanges || adminPriceTemplateCustomerIds.length === 0}
+                        onClick={() => void previewAdminPriceTemplate()}
+                      >
+                        {lang === 'fi' ? 'Esikatsele muuttuvat hinnat' : 'Preview price changes'}
+                      </button>
+
+                      {adminPriceTemplatePreview && (
+                        <div className="admin-price-template-preview">
+                          <div>
+                            <strong>{lang === 'fi' ? 'Vahvistettava yhteenveto' : 'Confirmation summary'}</strong>
+                            <p className="muted small">
+                              {lang === 'fi'
+                                ? `${adminPriceTemplatePreview.changes.length} muuttuvaa hintaa, ${adminPriceTemplatePreview.customerCount} valittua asiakasta.`
+                                : `${adminPriceTemplatePreview.changes.length} changing prices for ${adminPriceTemplatePreview.customerCount} selected customers.`}
+                            </p>
+                          </div>
+                          <div className="admin-price-preview-list">
+                            {adminPriceTemplatePreview.changes.map((change) => (
+                              <div key={`${change.customerId}-${change.productId}`}>
+                                <span><strong>{change.companyName}</strong> · {change.productName} ({change.productNumber})</span>
+                                <span>
+                                  {change.currentPrice === null ? (lang === 'fi' ? 'ei asiakashintaa' : 'no custom price') : `${formatPrice(change.currentPrice, lang)} €`}
+                                  {' → '}{formatPrice(change.newPrice, lang)} €
+                                </span>
+                              </div>
+                            ))}
+                            {adminPriceTemplatePreview.changes.length === 0 && (
+                              <p className="muted small">{lang === 'fi' ? 'Kaikki valitut hinnat ovat jo ajan tasalla.' : 'All selected prices are already current.'}</p>
+                            )}
+                          </div>
+                          <p className="muted small">
+                            {lang === 'fi' ? 'Muita asiakaskohtaisia tarjoushintoja ei muuteta.' : 'No other customer-specific prices will be changed.'}
+                          </p>
+                          <button
+                            className="primary"
+                            type="button"
+                            disabled={adminPriceTemplatesLoading || adminPriceTemplatePreview.changes.length === 0}
+                            onClick={() => void applyAdminPriceTemplate()}
+                          >
+                            {lang === 'fi' ? 'Vahvista ja päivitä hinnat' : 'Confirm and update prices'}
+                          </button>
+                        </div>
+                      )}
+
+                      {adminPriceTemplatesNotice && <div className="success">{adminPriceTemplatesNotice}</div>}
+                      {adminPriceTemplatesError && <div className="error">{adminPriceTemplatesError}</div>}
+                      {adminPriceTemplatesLoading && <p className="muted small">{lang === 'fi' ? 'Käsitellään...' : 'Working...'}</p>}
+                    </section>
 
                     <div className="admin-price-form">
                       <label>
@@ -6482,6 +7021,8 @@ function App() {
                         )}
                       </div>
                     )}
+                      </div>
+                    </details>
                   </div>
 
                   <div className="admin-customers">

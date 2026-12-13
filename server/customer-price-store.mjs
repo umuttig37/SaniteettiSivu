@@ -165,6 +165,62 @@ export const setCustomerPrice = ({ customerId, productId, price }) => {
   return nextEntry
 }
 
+export const applyCustomerPriceItems = ({ customerIds, items }) => {
+  const normalizedCustomerIds = [...new Set(
+    (Array.isArray(customerIds) ? customerIds : [])
+      .map((customerId) => String(customerId ?? '').trim())
+      .filter(Boolean),
+  )]
+  const normalizedItems = new Map()
+  for (const rawItem of Array.isArray(items) ? items : []) {
+    const productId = String(rawItem?.productId ?? '').trim()
+    const price = normalizePrice(rawItem?.price)
+    if (!productId || !Number.isFinite(price) || price <= 0) {
+      throw new Error('Every template item must have a product and a valid price.')
+    }
+    normalizedItems.set(productId, { productId, price })
+  }
+
+  if (normalizedCustomerIds.length === 0 || normalizedItems.size === 0) {
+    throw new Error('At least one customer and one template item are required.')
+  }
+
+  const entries = readCustomerPrices()
+  const entryMap = new Map(entries.map((entry) => [`${entry.customerId}:${entry.productId}`, entry]))
+  const changes = []
+  const now = new Date().toISOString()
+
+  for (const customerId of normalizedCustomerIds) {
+    for (const item of normalizedItems.values()) {
+      const key = `${customerId}:${item.productId}`
+      const existing = entryMap.get(key)
+      if (existing?.price === item.price) {
+        continue
+      }
+
+      const nextEntry = {
+        customerId,
+        productId: item.productId,
+        price: item.price,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      }
+      entryMap.set(key, nextEntry)
+      changes.push({
+        customerId,
+        productId: item.productId,
+        previousPrice: existing?.price ?? null,
+        price: item.price,
+      })
+    }
+  }
+
+  if (changes.length > 0) {
+    writeCustomerPrices([...entryMap.values()])
+  }
+  return changes
+}
+
 export const deleteCustomerPrice = (customerId, productId) => {
   const normalizedCustomerId = String(customerId ?? '').trim()
   const normalizedProductId = String(productId ?? '').trim()

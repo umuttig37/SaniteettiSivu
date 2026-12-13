@@ -30,6 +30,12 @@ const getUnitGroup = (product) => {
   return null
 }
 
+export const getBaseUnitLabel = (product) => {
+  const unitGroup = getUnitGroup(product)
+  const values = Array.isArray(unitGroup?.values) ? unitGroup.values : []
+  return String(values[0]?.label ?? '').trim()
+}
+
 export const getCustomerUnitMultiplier = (product, selectedOptions) => {
   const unitGroup = getUnitGroup(product)
   const values = Array.isArray(unitGroup?.values) ? unitGroup.values : []

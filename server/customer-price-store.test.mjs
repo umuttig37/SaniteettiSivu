@@ -76,3 +76,60 @@ test('a broken customer price file is never replaced or rewritten', async () => 
     fs.rmSync(isolated.root, { recursive: true, force: true })
   }
 })
+
+test('bulk pricing changes only the requested customer-product pairs in one store', async () => {
+  const initialPrices = JSON.stringify({
+    prices: [
+      { customerId: 'customer-1', productId: 'product-1', price: 8, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+      { customerId: 'customer-1', productId: 'untouched-product', price: 4, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+      { customerId: 'untouched-customer', productId: 'product-1', price: 6, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+    ],
+  })
+  const isolated = await createIsolatedStore(initialPrices)
+  const catalogBefore = fs.readFileSync(isolated.catalogPath, 'utf8')
+  const customersBefore = fs.readFileSync(isolated.customersPath, 'utf8')
+
+  try {
+    const changes = isolated.store.applyCustomerPriceItems({
+      customerIds: ['customer-1', 'customer-2'],
+      items: [{ productId: 'product-1', price: 7.5 }],
+    })
+    assert.equal(changes.length, 2)
+    assert.deepEqual(
+      changes.map(({ customerId, previousPrice, price }) => ({ customerId, previousPrice, price })),
+      [
+        { customerId: 'customer-1', previousPrice: 8, price: 7.5 },
+        { customerId: 'customer-2', previousPrice: null, price: 7.5 },
+      ],
+    )
+
+    const prices = isolated.store.readCustomerPrices()
+    assert.equal(prices.find((entry) => entry.customerId === 'customer-1' && entry.productId === 'untouched-product')?.price, 4)
+    assert.equal(prices.find((entry) => entry.customerId === 'untouched-customer' && entry.productId === 'product-1')?.price, 6)
+    assert.equal(prices.find((entry) => entry.customerId === 'customer-1' && entry.productId === 'product-1')?.price, 7.5)
+    assert.equal(prices.find((entry) => entry.customerId === 'customer-2' && entry.productId === 'product-1')?.price, 7.5)
+    assert.equal(fs.readFileSync(isolated.catalogPath, 'utf8'), catalogBefore)
+    assert.equal(fs.readFileSync(isolated.customersPath, 'utf8'), customersBefore)
+  } finally {
+    fs.rmSync(isolated.root, { recursive: true, force: true })
+  }
+})
+
+test('bulk pricing does not rewrite the file when every target price is already current', async () => {
+  const initialPrices = JSON.stringify({
+    prices: [{ customerId: 'customer-1', productId: 'product-1', price: 8, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+  })
+  const isolated = await createIsolatedStore(initialPrices)
+
+  try {
+    const before = fs.readFileSync(isolated.pricesPath, 'utf8')
+    const changes = isolated.store.applyCustomerPriceItems({
+      customerIds: ['customer-1'],
+      items: [{ productId: 'product-1', price: 8 }],
+    })
+    assert.deepEqual(changes, [])
+    assert.equal(fs.readFileSync(isolated.pricesPath, 'utf8'), before)
+  } finally {
+    fs.rmSync(isolated.root, { recursive: true, force: true })
+  }
+})
