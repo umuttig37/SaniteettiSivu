@@ -2431,14 +2431,24 @@ const applyProductSeo = (product: Product, category: CategoryDef | undefined) =>
 }
 
 function InvoiceIcon({ small = false }: { small?: boolean }) {
+  const gradientId = small ? 'invoice-icon-gradient-small' : 'invoice-icon-gradient'
+
   return (
     <span className={`payment-method-icon invoice${small ? ' small' : ''}`} aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6.5 3.5h8l3 3v14h-11z" />
-        <path d="M14.5 3.5v3h3" />
-        <path d="M9 11h6" />
-        <path d="M9 14.5h6" />
-        <path d="M9 18h3.5" />
+      <svg viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <defs>
+          <linearGradient id={gradientId} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#0f4eae" />
+            <stop offset="1" stopColor="#2677ed" />
+          </linearGradient>
+        </defs>
+        <path d="M4.6 2.8h9.2l4.4 4.4v13.9H4.6z" stroke={`url(#${gradientId})`} strokeWidth="1.75" />
+        <path d="M13.8 2.8v4.4h4.4" stroke={`url(#${gradientId})`} strokeWidth="1.75" />
+        <path d="M11.9 8.8c-.45-.4-1.03-.62-1.72-.62-1.72 0-2.88 1.38-2.88 3.42s1.16 3.42 2.88 3.42c.69 0 1.27-.22 1.72-.62" stroke={`url(#${gradientId})`} strokeWidth="1.65" />
+        <path d="M6.7 10.7h4.1M6.7 12.5h3.8" stroke={`url(#${gradientId})`} strokeWidth="1.55" />
+        <path d="M7 16.8h5.5M7 19h4.2" stroke="#5d9df2" strokeWidth="1.45" />
+        <circle cx="18" cy="18" r="4.35" fill={`url(#${gradientId})`} stroke="#eef5ff" strokeWidth="0.8" />
+        <path d="m15.9 18 1.35 1.35 2.9-3.1" stroke="#fff" strokeWidth="1.7" />
       </svg>
     </span>
   )
@@ -7317,7 +7327,7 @@ function App() {
                 </div>
 
                 {!customerProfile ? (
-                  <div className="account-note">
+                  <div className="account-note cart-auth-note">
                     <p className="muted">
                       {lang === 'fi'
                         ? 'Voit kirjautua yritystilille tilataksesi laskulla tai verkkolaskulla. Voit myös jatkaa ilman rekisteröitymistä ja maksaa tilauksen suoraan kortilla.'
@@ -7543,7 +7553,6 @@ function App() {
                                   </div>
                                   <div className="payment-method-copy">
                                     <strong>{lang === 'fi' ? 'Lasku' : 'Invoice'}</strong>
-                                    <span className="muted small">{lang === 'fi' ? 'Yrityslasku hyväksytyille asiakkaille' : 'Company invoice for approved customers'}</span>
                                   </div>
                                 </div>
                               </label>
@@ -7562,11 +7571,6 @@ function App() {
                                 </div>
                                 <div className="payment-method-copy">
                                   <strong>{lang === 'fi' ? 'Korttimaksu' : 'Card payment'}</strong>
-                                  <span className="muted small">
-                                    {isGuestCheckout
-                                      ? (lang === 'fi' ? 'Ilman yritystili\u00E4 k\u00E4ytett\u00E4viss\u00E4 vain korttimaksu' : 'Only card payment is available without a company account')
-                                      : (lang === 'fi' ? 'Ohjaus Paytrail-maksuun' : 'Redirect to Paytrail payment')}
-                                  </span>
                                   <div
                                     className="payment-brand-row"
                                     aria-label={lang === 'fi' ? 'Hyväksytyt kortit: Visa, Mastercard ja American Express' : 'Accepted cards: Visa, Mastercard and American Express'}

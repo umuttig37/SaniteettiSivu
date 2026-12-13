@@ -992,6 +992,10 @@ html {
   gap: 0.16rem;
 }
 
+.cart-auth-note {
+  gap: 0.85rem;
+}
+
 .account-orders-section {
   display: grid;
   gap: 0.8rem;
@@ -1594,8 +1598,8 @@ html {
 }
 
 .payment-method-icon.invoice svg {
-  width: 34px;
-  height: 34px;
+  width: 54px;
+  height: 54px;
 }
 
 .payment-method-icon.small {
@@ -1605,8 +1609,8 @@ html {
 }
 
 .payment-method-icon.small svg {
-  width: 28px;
-  height: 28px;
+  width: 42px;
+  height: 42px;
 }
 
 .payment-brand-row {
