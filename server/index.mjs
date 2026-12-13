@@ -22,6 +22,7 @@ import {
 } from './catalog-store.mjs'
 import {
   applyCustomerPriceItems,
+  deleteAllCustomerPrices,
   deleteCustomerPrice,
   ensureCustomerPriceStore,
   getCustomerPriceMap,
@@ -2510,6 +2511,16 @@ app.get('/api/admin/customer-prices/:customerId', requireAdmin, (req, res) => {
   }
 
   res.json({ prices: readCustomerPrices(req.params.customerId) })
+})
+
+app.delete('/api/admin/customer-prices/:customerId', requireAdmin, (req, res) => {
+  if (!getCustomerById(req.params.customerId)) {
+    res.status(404).json({ message: 'Customer not found.' })
+    return
+  }
+
+  const removedCount = deleteAllCustomerPrices(req.params.customerId)
+  res.json({ ok: true, removedCount })
 })
 
 app.put('/api/admin/customer-prices/:customerId/:productId', requireAdmin, (req, res) => {

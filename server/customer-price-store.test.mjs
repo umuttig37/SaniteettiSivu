@@ -133,3 +133,32 @@ test('bulk pricing does not rewrite the file when every target price is already 
     fs.rmSync(isolated.root, { recursive: true, force: true })
   }
 })
+
+test('deleting all prices removes only the selected customer prices', async () => {
+  const initialPrices = JSON.stringify({
+    prices: [
+      { customerId: 'customer-1', productId: 'product-1', price: 8, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+      { customerId: 'customer-1', productId: 'product-2', price: 4, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+      { customerId: 'customer-2', productId: 'product-1', price: 6, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+    ],
+  })
+  const isolated = await createIsolatedStore(initialPrices)
+  const catalogBefore = fs.readFileSync(isolated.catalogPath, 'utf8')
+  const customersBefore = fs.readFileSync(isolated.customersPath, 'utf8')
+
+  try {
+    assert.equal(isolated.store.deleteAllCustomerPrices('customer-1'), 2)
+    assert.deepEqual(
+      isolated.store.readCustomerPrices().map(({ customerId, productId, price }) => ({ customerId, productId, price })),
+      [{ customerId: 'customer-2', productId: 'product-1', price: 6 }],
+    )
+    assert.equal(fs.readFileSync(isolated.catalogPath, 'utf8'), catalogBefore)
+    assert.equal(fs.readFileSync(isolated.customersPath, 'utf8'), customersBefore)
+
+    const pricesBeforeNoOp = fs.readFileSync(isolated.pricesPath, 'utf8')
+    assert.equal(isolated.store.deleteAllCustomerPrices('customer-1'), 0)
+    assert.equal(fs.readFileSync(isolated.pricesPath, 'utf8'), pricesBeforeNoOp)
+  } finally {
+    fs.rmSync(isolated.root, { recursive: true, force: true })
+  }
+})

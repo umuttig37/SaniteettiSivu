@@ -3422,6 +3422,17 @@ html {
   gap: 0.55rem;
 }
 
+.admin-price-selected-customer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.admin-price-selected-customer p {
+  margin: 0;
+}
+
 .admin-price-row {
   display: flex;
   align-items: center;
@@ -4270,6 +4281,11 @@ html {
   }
 
   .admin-price-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-price-selected-customer {
     align-items: flex-start;
     flex-direction: column;
   }

@@ -235,4 +235,19 @@ export const deleteCustomerPrice = (customerId, productId) => {
   return nextEntries
 }
 
+export const deleteAllCustomerPrices = (customerId) => {
+  const normalizedCustomerId = String(customerId ?? '').trim()
+  if (!normalizedCustomerId) {
+    throw new Error('Customer is required.')
+  }
+
+  const entries = readCustomerPrices()
+  const nextEntries = entries.filter((entry) => entry.customerId !== normalizedCustomerId)
+  const removedCount = entries.length - nextEntries.length
+  if (removedCount > 0) {
+    writeCustomerPrices(nextEntries)
+  }
+  return removedCount
+}
+
 export const getCustomerPriceFilePath = () => pricesFile

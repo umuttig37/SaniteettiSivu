@@ -4818,6 +4818,55 @@ function App() {
     }
   }
 
+  const removeAllAdminCustomerPrices = async () => {
+    if (!adminPriceCustomerId || adminCustomerPrices.length === 0) {
+      return
+    }
+
+    const customerName = selectedAdminPriceCustomer?.companyName ?? adminPriceCustomerId
+    const confirmed = window.confirm(
+      lang === 'fi'
+        ? `Poistetaanko kaikki ${adminCustomerPrices.length} asiakaskohtaista hintaa asiakkaalta ${customerName}? Asiakastiliä, tuotteita tai tilauksia ei poisteta.`
+        : `Remove all ${adminCustomerPrices.length} customer-specific prices from ${customerName}? The customer account, products and orders will not be deleted.`,
+    )
+    if (!confirmed) {
+      return
+    }
+
+    setAdminCustomerPricesLoading(true)
+    setAdminCustomerPricesError('')
+    setAdminCustomerPricesNotice('')
+    try {
+      const response = await adminFetch(`/api/admin/customer-prices/${encodeURIComponent(adminPriceCustomerId)}`, {
+        method: 'DELETE',
+      })
+      const payload = (await response.json()) as { removedCount?: number; message?: string }
+      if (response.status === 401) {
+        handleAdminUnauthorized()
+        return
+      }
+      if (!response.ok || typeof payload.removedCount !== 'number') {
+        setAdminCustomerPricesError(
+          payload.message ?? (lang === 'fi' ? 'Asiakashintojen poisto epäonnistui.' : 'Failed to remove customer prices.'),
+        )
+        return
+      }
+
+      setAdminCustomerPrices([])
+      setAdminPriceProductId('')
+      setAdminPriceValue('')
+      setAdminCustomerPricesNotice(
+        lang === 'fi'
+          ? `${payload.removedCount} asiakaskohtaista hintaa poistettiin. Asiakastili ja muut tiedot säilyivät ennallaan.`
+          : `${payload.removedCount} customer-specific prices removed. The account and all other data were preserved.`,
+      )
+    } catch {
+      setAdminCustomerPricesError(lang === 'fi' ? 'Asiakashintojen poisto epäonnistui.' : 'Failed to remove customer prices.')
+    } finally {
+      setAdminCustomerPricesLoading(false)
+    }
+  }
+
   const markOrderShipped = async (orderId: string) => {
     setShipActionOrderId(orderId)
     setAdminOrdersError('')
@@ -6961,15 +7010,27 @@ function App() {
                     </div>
 
                     {selectedAdminPriceCustomer && (
-                      <p className="muted small">
-                        {lang === 'fi' ? 'Valittu asiakas' : 'Selected customer'}: <strong>{selectedAdminPriceCustomer.companyName}</strong>
-                        {selectedAdminPriceProduct && (
-                          <>
-                            {' · '}{lang === 'fi' ? 'Normaalihinta' : 'Regular price'}: {formatPrice(getRegularProductPrice(selectedAdminPriceProduct), lang)} €
-                            {' · '}{lang === 'fi' ? 'Hinnoitteluyksikkö' : 'Pricing unit'}: {getBaseUnitLabel(selectedAdminPriceProduct, lang)}
-                          </>
+                      <div className="admin-price-selected-customer">
+                        <p className="muted small">
+                          {lang === 'fi' ? 'Valittu asiakas' : 'Selected customer'}: <strong>{selectedAdminPriceCustomer.companyName}</strong>
+                          {selectedAdminPriceProduct && (
+                            <>
+                              {' · '}{lang === 'fi' ? 'Normaalihinta' : 'Regular price'}: {formatPrice(getRegularProductPrice(selectedAdminPriceProduct), lang)} €
+                              {' · '}{lang === 'fi' ? 'Hinnoitteluyksikkö' : 'Pricing unit'}: {getBaseUnitLabel(selectedAdminPriceProduct, lang)}
+                            </>
+                          )}
+                        </p>
+                        {adminCustomerPrices.length > 0 && (
+                          <button
+                            className="ghost tiny danger"
+                            type="button"
+                            disabled={adminCustomerPricesLoading}
+                            onClick={() => void removeAllAdminCustomerPrices()}
+                          >
+                            {lang === 'fi' ? 'Poista kaikki hinnat' : 'Remove all prices'}
+                          </button>
                         )}
-                      </p>
+                      </div>
                     )}
                     {adminCustomerPricesNotice && <div className="success">{adminCustomerPricesNotice}</div>}
                     {adminCustomerPricesError && <div className="error">{adminCustomerPricesError}</div>}
